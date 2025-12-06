@@ -1,11 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, contacts, quotations, subscribers, InsertContact, InsertQuotation, InsertSubscriber } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -17,6 +16,8 @@ export async function getDb() {
   }
   return _db;
 }
+
+// ============ USER QUERIES ============
 
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) {
@@ -85,8 +86,98 @@ export async function getUserByOpenId(openId: string) {
   }
 
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
-
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ============ CONTACT QUERIES ============
+
+export async function createContact(contact: InsertContact) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(contacts).values(contact);
+  return { id: result[0].insertId };
+}
+
+export async function getAllContacts() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  return db.select().from(contacts).orderBy(desc(contacts.createdAt));
+}
+
+export async function getContactById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.select().from(contacts).where(eq(contacts.id, id)).limit(1);
+  return result[0] || null;
+}
+
+export async function updateContactStatus(id: number, status: "new" | "read" | "replied" | "archived") {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  await db.update(contacts).set({ status }).where(eq(contacts.id, id));
+}
+
+// ============ QUOTATION QUERIES ============
+
+export async function createQuotation(quotation: InsertQuotation) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(quotations).values(quotation);
+  return { id: result[0].insertId };
+}
+
+export async function getAllQuotations() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  return db.select().from(quotations).orderBy(desc(quotations.createdAt));
+}
+
+export async function getQuotationById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.select().from(quotations).where(eq(quotations.id, id)).limit(1);
+  return result[0] || null;
+}
+
+export async function updateQuotationStatus(id: number, status: "pending" | "quoted" | "accepted" | "rejected" | "completed", adminNotes?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const updateData: { status: typeof status; adminNotes?: string } = { status };
+  if (adminNotes !== undefined) {
+    updateData.adminNotes = adminNotes;
+  }
+  
+  await db.update(quotations).set(updateData).where(eq(quotations.id, id));
+}
+
+// ============ SUBSCRIBER QUERIES ============
+
+export async function createSubscriber(subscriber: InsertSubscriber) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  try {
+    const result = await db.insert(subscribers).values(subscriber);
+    return { id: result[0].insertId, success: true };
+  } catch (error: unknown) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ER_DUP_ENTRY') {
+      return { id: null, success: false, message: "Email already subscribed" };
+    }
+    throw error;
+  }
+}
+
+export async function getAllSubscribers() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  return db.select().from(subscribers).where(eq(subscribers.isActive, true)).orderBy(desc(subscribers.createdAt));
+}
